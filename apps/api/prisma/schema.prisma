@@ -1,0 +1,42 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Account {
+  id           String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email        String    @unique(map: "accounts_email_unique")
+  passwordHash String    @map("password_hash")
+  timezone     String
+  habits       Habit[]
+  sessions     Session[]
+
+  @@map("accounts")
+}
+
+model Habit {
+  id        String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  accountId String  @map("account_id") @db.Uuid
+  title     String
+  detail    String?
+  account   Account @relation(fields: [accountId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "habits_account_id_accounts_id_fk")
+
+  @@index([accountId], map: "habits_account_idx")
+  @@map("habits")
+}
+
+model Session {
+  tokenHash String   @id @map("token_hash")
+  accountId String   @map("account_id") @db.Uuid
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(6)
+  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "sessions_account_id_accounts_id_fk")
+
+  @@index([accountId], map: "sessions_account_idx")
+  @@map("sessions")
+}

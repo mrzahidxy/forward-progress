@@ -1,0 +1,18 @@
+name: forward-progress
+
+services:
+  app:
+    image: ${FORWARD_IMAGE:?Set FORWARD_IMAGE to the release image}
+    network_mode: host
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:?Set APP_ORIGIN to the public HTTPS origin}
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL for production PostgreSQL}
+      HOST: 127.0.0.1
+      PORT: '5173'
+    restart: unless-stopped
+    stop_grace_period: 20s
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5173/api/health', {signal: AbortSignal.timeout(4000)}).then(response => { if (!response.ok) process.exitCode = 1 }).catch(() => { process.exitCode = 1 })"]
+      interval: 5s
+      timeout: 5s
+      retries: 5

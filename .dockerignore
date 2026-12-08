@@ -1,0 +1,11 @@
+.git
+.github
+.env
+.env.*
+**/.env
+**/.env.*
+**/node_modules
+**/build
+**/.svelte-kit
+apps/api/src/generated/prisma
+.npm-cache

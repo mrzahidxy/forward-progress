@@ -1,0 +1,11 @@
+node_modules/
+.npm-cache/
+/.codex/
+/apps/api/src/generated/prisma/
+build/
+docs/
+.svelte-kit/
+.env
+.env.*
+!.env.example
+/api.http

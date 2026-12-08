@@ -1,0 +1,31 @@
+{
+  "name": "forward-progress",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.17 || >=24.0"
+  },
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "node --env-file-if-exists=.env --import tsx scripts/serve.ts",
+    "build": "npm run build --workspaces",
+    "check": "npm run check --workspaces",
+    "start": "node --env-file-if-exists=.env --import tsx scripts/serve.ts --production",
+    "db:generate": "npm run db:generate --workspace @forward/api",
+    "db:migrate": "npm run db:migrate --workspace @forward/api",
+    "db:migrate:dev": "npm run db:migrate:dev --workspace @forward/api --",
+    "db:baseline": "npm run db:baseline --workspace @forward/api",
+    "db:seed": "npm run db:seed --workspace @forward/api",
+    "account:create": "npm run account:create --workspace @forward/api --",
+    "test": "npm test --workspace @forward/api"
+  },
+  "dependencies": {
+    "tsx": "^4.20.0"
+  },
+  "overrides": {
+    "effect": "3.22.1"
+  }
+}

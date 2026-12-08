@@ -1,0 +1,101 @@
+name: Build and deploy Forward Progress
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: forward-production
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: forward_test
+          POSTGRES_USER: forward_test
+          POSTGRES_PASSWORD: forward-fixture-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U forward_test -d forward_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    outputs:
+      digest: ${{ steps.image.outputs.digest }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - run: npm ci
+      - name: Test the API in a named PostgreSQL schema
+        run: npm test
+        env:
+          TEST_DATABASE_URL: "postgresql://forward_test:forward-fixture-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/forward_test?schema=forward"
+      - uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Build and push the release image
+        id: image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/forward-progress:${{ github.sha }}
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Deploy and check the public endpoint
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: docker.io/${{ secrets.DOCKERHUB_USERNAME }}/forward-progress@${{ needs.build.outputs.digest }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          : "${VPS_HOST:?Set VPS_HOST}" "${VPS_USER:?Set VPS_USER}"
+          : "${VPS_SSH_KEY:?Set VPS_SSH_KEY}" "${VPS_KNOWN_HOSTS:?Set VPS_KNOWN_HOSTS}"
+          [[ "$IMAGE" =~ ^docker\.io/[a-z0-9_-]+/forward-progress@sha256:[a-f0-9]{64}$ ]]
+
+          main_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')
+          if [[ ! "$main_sha" =~ ^[a-f0-9]{40}$ ]]; then
+            echo 'GitHub did not return a valid commit SHA for main.' >&2
+            exit 1
+          fi
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+            echo 'Skipping deployment because main has moved to a newer commit.'
+            exit 0
+          fi
+
+          umask 077
+          key=$(mktemp)
+          known_hosts=$(mktemp)
+          trap 'rm -f "$key" "$known_hosts"' EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$known_hosts"
+          ssh_options=(-i "$key" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known_hosts")
+          target="$VPS_USER@$VPS_HOST"
+
+          scp "${ssh_options[@]}" compose.prod.yaml "$target:/opt/apps/forward-progress/.compose.prod.yaml.next"
+          ssh "${ssh_options[@]}" "$target" "bash -s -- '$IMAGE'" < scripts/deploy.sh
