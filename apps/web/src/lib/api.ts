@@ -1,4 +1,4 @@
-export type Account = { readonly email: string; readonly timezone: string }
+export type Account = { readonly id: string; readonly email: string; readonly timezone: string }
 export type Habit = { readonly id: string; readonly title: string; readonly detail: string | null }
 
 export class RequestError extends Error {

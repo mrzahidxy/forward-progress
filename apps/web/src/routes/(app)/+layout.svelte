@@ -4,7 +4,7 @@
   import { afterNavigate } from '$app/navigation'
   import { page } from '$app/state'
   import { failureMessage, request, RequestError, type Account, type Habit } from '#lib/api.ts'
-  import { setSession } from '#lib/session.ts'
+  import { setSession, type HabitDraft } from '#lib/session.ts'
   import SignIn from './SignIn.svelte'
   import type { LayoutProps } from './$types'
 
@@ -17,6 +17,13 @@
   let currentPath = $derived(page.url.pathname === '/' ? '/today' : page.url.pathname)
   let main: HTMLElement | undefined
   let account = $state.raw<Account | null>(null)
+  let draft = $state.raw<HabitDraft | null>(null)
+  let pendingDraft = $state.raw<HabitDraft | null>(null)
+  let habitCreateReview = $state<'required' | 'complete' | null>(null)
+  let habitUnavailable = $state(false)
+  let habitError = $state('')
+  let habitSuccess = $state.raw<{ accountId: string; message: string } | null>(null)
+  let signInGeneration = 0
   let habits = $state.raw<readonly Habit[] | null>(null)
   let offline = $state(false)
   let loading = $state(true)
@@ -36,6 +43,20 @@
     get failure() { return failure },
     get signingOut() { return signingOut },
     get signOutFailure() { return signOutFailure },
+    get habitDraft() { return draft?.accountId === account?.id ? draft : null },
+    setHabitDraft(value) {
+      if (pendingDraft || (value && value.accountId !== account?.id)) return
+      if (!draft || !value) resetHabitEditor()
+      draft = value
+    },
+    get habitPending() { return !!pendingDraft },
+    get habitCreateReview() { return habitCreateReview },
+    get habitUnavailable() { return habitUnavailable },
+    get habitError() { return habitError },
+    get habitSuccess() { return habitSuccess && habitSuccess.accountId === account?.id ? habitSuccess.message : '' },
+    saveHabit,
+    refreshHabits: refreshSession,
+    checkHabitList,
     register,
     signOut,
   })
@@ -102,11 +123,12 @@
     try {
       const path = currentPath === '/settings' ? '/session' : '/habits?include=account'
       const snapshot = await request<{ account: Account; habits?: Habit[] }>(path, options)
-      if (controller.signal.aborted) return
-      account = snapshot.account
+      if (controller.signal.aborted) return false
+      acceptAccount(snapshot.account)
       habits = snapshot.habits ?? null
+      return Array.isArray(habits)
     } catch (error) {
-      if (controller.signal.aborted) return
+      if (controller.signal.aborted) return false
       if (error instanceof RequestError && error.status === 401) {
         if (account) notice = 'Your session ended. Sign in again to continue.'
         account = null
@@ -114,6 +136,7 @@
         failure = failureMessage(error)
       }
       habits = null
+      return false
     } finally {
       if (!controller.signal.aborted) {
         activeCheck = undefined
@@ -123,9 +146,77 @@
     }
   }
 
+  function acceptAccount(current: Account) {
+    if (draft && draft.accountId !== current.id) resetHabitEditor()
+    if (habitSuccess && habitSuccess.accountId !== current.id) habitSuccess = null
+    if (!account) notice = ''
+    if (account?.id !== current.id) signInGeneration++
+    account = current
+  }
+
+  function resetHabitEditor() {
+    draft = null
+    pendingDraft = null
+    habitError = ''
+    habitSuccess = null
+    habitCreateReview = null
+    habitUnavailable = false
+  }
+
+  async function checkHabitList() {
+    const reviewedDraft = draft
+    if (!reviewedDraft || reviewedDraft.accountId !== account?.id || offline || habitCreateReview !== 'required') return
+    if (await refreshSession() && draft === reviewedDraft && !offline) habitCreateReview = 'complete'
+  }
+
+  async function saveHabit() {
+    const submitted = draft
+    if (!submitted || submitted.accountId !== account?.id || pendingDraft || offline || habitUnavailable || habitCreateReview === 'required') return
+    const submittedGeneration = signInGeneration
+    const signal = AbortSignal.timeout(15_000)
+    pendingDraft = submitted
+    habitError = ''
+    try {
+      await request<{ habit: Habit }>(submitted.id ? `/habits/${submitted.id}` : '/habits', {
+        method: submitted.id ? 'PUT' : 'POST',
+        signal,
+        headers: { 'Content-Type': 'application/json', 'X-Expected-Account-Id': submitted.accountId },
+        body: JSON.stringify({ title: submitted.title.trim(), detail: submitted.detail.trim() || null }),
+      })
+      if (draft !== submitted) return
+      resetHabitEditor()
+      habitSuccess = { accountId: submitted.accountId, message: submitted.id ? 'Habit updated. Saved.' : 'Habit created. Saved.' }
+      if (account?.id === submitted.accountId) void refreshSession()
+    } catch (cause) {
+      if (draft !== submitted) return
+      if (cause instanceof RequestError && (cause.status === 401 || cause.status === 409)) {
+        habitError = 'Your session changed. Check your account before trying again.'
+        // Hide an invalidated session even if the following read fails or is interrupted.
+        // A delayed response from before a newer sign-in must not invalidate that sign-in.
+        if (submittedGeneration === signInGeneration) {
+          account = null
+          habits = null
+          notice = 'Your session changed. Sign in again to continue.'
+        }
+        await refreshSession()
+      } else if (submitted.id && cause instanceof RequestError && cause.status === 404) {
+        habitUnavailable = true
+        habitError = 'This habit is no longer available. Return to the list to see your habits.'
+      } else {
+        if (!submitted.id && (!(cause instanceof RequestError) || cause.status >= 500)) {
+          habitCreateReview = 'required'
+          return
+        }
+        habitError = signal.aborted ? 'The update timed out. Check your connection and try again.' : failureMessage(cause)
+      }
+    } finally {
+      if (pendingDraft === submitted) pendingDraft = null
+    }
+  }
   function signedIn(current: Account) {
     if (!main?.isConnected) return
-    account = current
+    signInGeneration++
+    acceptAccount(current)
     signOutFailure = ''
     notice = 'Signed in.'
     sessionChannel?.postMessage('changed')
@@ -144,6 +235,7 @@
     try {
       await request<void>('/session', { method: 'DELETE' })
       cancelSessionCheck()
+      resetHabitEditor()
       account = null
       habits = null
       loading = false

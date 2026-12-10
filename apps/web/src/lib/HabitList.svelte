@@ -1,7 +1,9 @@
 <script lang="ts">
   import { getSession } from './session'
 
-  let { title }: { title: string } = $props()
+  import type { Habit } from './api'
+
+  let { title, onEdit }: { title: string; onEdit?: (habit: Habit, button: HTMLButtonElement) => void } = $props()
   const session = getSession()
 </script>
 
@@ -15,9 +17,21 @@
     {:else}
       <ul class="habit-list">
         {#each session.habits as habit (habit.id)}
-          <li><strong>{habit.title}</strong>{#if habit.detail}<p>{habit.detail}</p>{/if}</li>
+          {#if onEdit}
+            <li class="editable">
+              <div><strong>{habit.title}</strong>{#if habit.detail}<p>{habit.detail}</p>{/if}</div>
+              <button class="secondary" aria-label={`Edit ${habit.title}`} disabled={!!session.habitDraft}
+                onclick={(event) => onEdit?.(habit, event.currentTarget)}>Edit</button>
+            </li>
+          {:else}
+            <li><strong>{habit.title}</strong>{#if habit.detail}<p>{habit.detail}</p>{/if}</li>
+          {/if}
         {/each}
       </ul>
     {/if}
   </section>
 {/if}
+
+<style>
+  .editable { display: flex; align-items: center; justify-content: space-between; gap: 1rem; overflow-wrap: anywhere; }
+</style>

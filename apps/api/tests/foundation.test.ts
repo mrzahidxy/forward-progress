@@ -247,4 +247,173 @@ test('Foundation on PostgreSQL', async t => {
     await db.session.update({ where: { tokenHash }, data: { expiresAt: new Date(0) } })
     assert.equal((await send('/habits', { headers: { cookie: otherCookie } })).status, 401)
   })
+
+  const freshCookie = async (email: string) => {
+    const response = await signIn(email)
+    assert.equal(response.status, 200)
+    const cookie = response.headers.get('set-cookie')
+    assert.ok(cookie)
+    return cookie.split(';')[0]
+  }
+  const writeHabit = (method: 'POST' | 'PUT', path: string, body: unknown, cookie?: string, suppliedOrigin = origin) => send(path, {
+    method,
+    headers: { origin: suppliedOrigin, 'content-type': 'application/json', ...(cookie && { cookie }) },
+    body: JSON.stringify(body),
+  })
+  const storedHabits = () => db.habit.findMany({
+    where: { accountId: { in: [owner.id, other.id] } },
+    orderBy: { id: 'asc' },
+    select: { id: true, accountId: true, title: true, detail: true },
+  })
+  const ownerCookie = await freshCookie(owner.email)
+  const otherCookie = await freshCookie(other.email)
+
+  await t.test('creates and edits an owned habit', async () => {
+    const cookie = ownerCookie
+    const created = await writeHabit('POST', '/habits', { accountId: other.id, title: ' Read ', detail: ' First line\nSecond line ' }, cookie)
+    assert.equal(created.status, 201)
+    const body = await created.json()
+    const { id } = body.habit
+    assert.match(id, /^[0-9a-f-]{36}$/i)
+    assert.deepEqual(body, { habit: { id, title: 'Read', detail: 'First line\nSecond line' } })
+    assert.deepEqual((await storedHabits()).find(habit => habit.id === id), { ...body.habit, accountId: owner.id })
+
+    const edited = await writeHabit('PUT', `/habits/${id}`, { accountId: other.id, title: ' Read more ', detail: ' Ten pages ' }, cookie)
+    assert.equal(edited.status, 200)
+    const habit = { id, title: 'Read more', detail: 'Ten pages' }
+    assert.deepEqual(await edited.json(), { habit })
+    const list = await send('/habits', { headers: { cookie } })
+    assert.equal(list.status, 200)
+    assert.deepEqual((await list.json()).habits.find((row: { id: string }) => row.id === id), habit)
+    assert.deepEqual((await storedHabits()).find(row => row.id === id), { ...habit, accountId: owner.id })
+
+    const duplicate = await writeHabit('POST', '/habits', { title: habit.title }, cookie)
+    assert.equal(duplicate.status, 201)
+    const duplicateBody = await duplicate.json()
+    assert.notEqual(duplicateBody.habit.id, id)
+    assert.deepEqual(duplicateBody, { habit: { id: duplicateBody.habit.id, title: habit.title, detail: null } })
+  })
+
+  await t.test('clears optional detail on replacement', async () => {
+    const cookie = ownerCookie
+    const created = await writeHabit('POST', '/habits', { title: 'Walk' }, cookie)
+    assert.equal(created.status, 201)
+    const { habit } = await created.json()
+    assert.equal(habit.detail, null)
+    for (const detail of [null, '', ' \n\t ', undefined]) {
+      await db.habit.update({ where: { id: habit.id }, data: { detail: 'Outside' } })
+      const edited = await writeHabit('PUT', `/habits/${habit.id}`, { title: 'Walk', detail }, cookie)
+      assert.equal(edited.status, 200)
+      assert.deepEqual(await edited.json(), { habit: { id: habit.id, title: 'Walk', detail: null } })
+      assert.equal((await db.habit.findUniqueOrThrow({ where: { id: habit.id } })).detail, null)
+    }
+  })
+
+  await t.test('rejects invalid habit writes without changing either account', async () => {
+    const cookie = ownerCookie
+    const title = '😀'.repeat(40)
+    const detail = 'x'.repeat(500)
+    const boundary = { title: ` ${title} `, detail: ` ${detail} ` }
+    const created = await writeHabit('POST', '/habits', boundary, cookie)
+    assert.equal(created.status, 201)
+    const { habit: { id } } = await created.json()
+    const editPath = `/habits/${id}`
+    const edited = await writeHabit('PUT', editPath, boundary, cookie)
+    assert.equal(edited.status, 200)
+    assert.deepEqual(await edited.json(), { habit: { id, title, detail } })
+    const before = await storedHabits()
+    const invalidBodies = [
+      { title: title + 'a' },
+      { title, detail: detail + 'x' },
+      {},
+      { title: ' \t\n ' },
+      { title: 123 },
+      { title: 'Read\nmore' },
+      { title: 'Read\u2028more' },
+      { title, detail: false },
+      { title: 'Read\0more' },
+      { title, detail: 'Read\0more' },
+      null,
+      [],
+    ]
+    for (const body of invalidBodies) {
+      for (const [method, path] of [['POST', '/habits'], ['PUT', editPath]] as const) {
+        const rejected = await writeHabit(method, path, body, cookie)
+        assert.equal(rejected.status, 400, `${method} body ${JSON.stringify(body)}`)
+        assert.match((await rejected.json()).error, /\S/)
+      }
+    }
+    for (const id of ['invalid-id', '%ZZ']) {
+      const malformed = await writeHabit('PUT', `/habits/${id}`, { title }, cookie)
+      assert.equal(malformed.status, 400, `malformed habit ID ${id}`)
+      assert.match((await malformed.json()).error, /\S/)
+    }
+    assert.deepEqual(await storedHabits(), before)
+  })
+
+  await t.test('denies foreign and missing habit edits identically', async () => {
+    const before = await storedHabits()
+    const original = before.find(habit => habit.accountId === owner.id && habit.title === 'Owner habit')
+    assert.ok(original)
+    for (const id of [original.id, randomUUID()]) {
+      const rejected = await writeHabit('PUT', `/habits/${id}`, { title: 'Different title', accountId: owner.id }, otherCookie)
+      assert.equal(rejected.status, 404)
+      assert.deepEqual(await rejected.json(), { error: 'Habit not found.' })
+    }
+    assert.deepEqual(await storedHabits(), before)
+    const own = await send('/habits', { headers: { cookie: ownerCookie } })
+    assert.equal(own.status, 200)
+    assert.deepEqual((await own.json()).habits.find((habit: { id: string }) => habit.id === original.id), {
+      id: original.id, title: original.title, detail: original.detail,
+    })
+  })
+
+  await t.test('rejects stale account expectations before writing habits', async () => {
+    const before = await storedHabits()
+    const otherHabit = before.find(habit => habit.accountId === other.id)
+    assert.ok(otherHabit)
+    const editPath = `/habits/${otherHabit.id}`
+    const body = { title: 'Draft from another account' }
+    const writeWithExpectation = (method: 'POST' | 'PUT', path: string, expectedAccountId: string) => send(path, {
+      method,
+      headers: { origin, 'content-type': 'application/json', cookie: otherCookie, 'x-expected-account-id': expectedAccountId },
+      body: JSON.stringify(body),
+    })
+    for (const [method, path] of [['POST', '/habits'], ['PUT', editPath]] as const) {
+      const rejected = await writeWithExpectation(method, path, owner.id)
+      assert.deepEqual(await storedHabits(), before, `${method} must leave both accounts unchanged`)
+      assert.equal(rejected.status, 409)
+      assert.deepEqual(await rejected.json(), { error: 'The signed-in account changed. Review your habits before saving.' })
+    }
+
+    const created = await writeWithExpectation('POST', '/habits', other.id)
+    assert.equal(created.status, 201)
+    const { habit } = await created.json()
+    assert.deepEqual((await storedHabits()).find(row => row.id === habit.id), {
+      id: habit.id, accountId: other.id, title: body.title, detail: null,
+    })
+    const edited = await writeWithExpectation('PUT', editPath, other.id)
+    assert.equal(edited.status, 200)
+    assert.deepEqual(await edited.json(), { habit: { id: otherHabit.id, title: body.title, detail: null } })
+    assert.deepEqual((await storedHabits()).find(row => row.id === otherHabit.id), {
+      id: otherHabit.id, accountId: other.id, title: body.title, detail: null,
+    })
+  })
+
+  await t.test('requires an allowed origin and an active session for habit writes', async () => {
+    const cookie = ownerCookie
+    const expiredCookie = await freshCookie(owner.email)
+    const tokenHash = createHash('sha256').update(expiredCookie.split('=')[1]).digest('hex')
+    await db.session.update({ where: { tokenHash }, data: { expiresAt: new Date(0) } })
+    const before = await storedHabits()
+    const owned = before.find(habit => habit.accountId === owner.id)
+    assert.ok(owned)
+    const body = { title: 'Write requires a session' }
+    for (const [method, path] of [['POST', '/habits'], ['PUT', `/habits/${owned.id}`]] as const) {
+      assert.equal((await writeHabit(method, path, body)).status, 401)
+      assert.equal((await writeHabit(method, path, body, expiredCookie)).status, 401)
+      assert.equal((await writeHabit(method, path, body, cookie, 'https://unrelated.example.test')).status, 403)
+    }
+    assert.deepEqual(await storedHabits(), before)
+  })
 })
