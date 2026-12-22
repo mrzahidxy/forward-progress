@@ -23,8 +23,10 @@ const handleMalformedHabitId: ErrorRequestHandler = (error, req, res, next) => {
 export function createHabitRoutes(controller: ReturnType<typeof createHabitController>, requireAccount: RequireAccount) {
   const router = Router()
   router.get('/', requireAccount, controller.list)
+  router.get('/today', requireAccount, controller.today)
   router.post('/', requireAccount, requireExpectedAccount, controller.create)
   router.put('/:id', requireAccount, requireExpectedAccount, controller.update)
+  router.put('/:id/today', requireAccount, requireExpectedAccount, controller.logToday)
   router.use(handleMalformedHabitId)
   return router
 }

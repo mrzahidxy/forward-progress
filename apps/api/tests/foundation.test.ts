@@ -51,7 +51,8 @@ test('Foundation on PostgreSQL', async t => {
   ] })
 
   const origin = 'https://forward.example.test'
-  const server = createServer(createApp(db, { origin, secure: true })).listen(0, '127.0.0.1')
+  let habitNow = new Date('2026-12-10T17:59:59Z')
+  const server = createServer(createApp(db, { origin, secure: true, now: () => habitNow })).listen(0, '127.0.0.1')
   await once(server, 'listening')
   t.after(() => new Promise<void>((resolve, reject) => {
     server.close(error => error ? reject(error) : resolve())
@@ -415,5 +416,98 @@ test('Foundation on PostgreSQL', async t => {
       assert.equal((await writeHabit(method, path, body, cookie, 'https://unrelated.example.test')).status, 403)
     }
     assert.deepEqual(await storedHabits(), before)
+  })
+
+  const ownerHabit = await db.habit.findFirstOrThrow({ where: { accountId: owner.id, title: 'Owner habit' } })
+  const todayPath = `/habits/${ownerHabit.id}/today`
+  const readToday = (cookie = ownerCookie) => send('/habits/today', { headers: { cookie } })
+  const logToday = (body: unknown, path = todayPath, cookie = ownerCookie) => writeHabit('PUT', path, body, cookie)
+  const entries = () => db.$queryRaw<Array<{ date: string; status: string }>>`
+    SELECT date::text, status::text FROM habit_entries WHERE habit_id = ${ownerHabit.id}::uuid ORDER BY date
+  `
+
+  await t.test('Today uses the account date and rejects yesterday after local midnight', async () => {
+    const before = await readToday()
+    assert.equal(before.status, 200)
+    const snapshot = await before.json()
+    assert.equal(snapshot.account.id, owner.id)
+    assert.equal(snapshot.date, '2026-12-10')
+    assert.ok(snapshot.habits.every((habit: { entry: null }) => habit.entry === null))
+    assert.equal(snapshot.habits.length, await db.habit.count({ where: { accountId: owner.id } }))
+    habitNow = new Date('2026-12-10T18:00:00Z')
+    assert.equal((await (await readToday()).json()).date, '2026-12-11')
+    const response = await logToday({ date: snapshot.date, status: 'completed' })
+    assert.equal(response.status, 409)
+    assert.equal((await response.json()).code, 'DAY_CHANGED')
+    assert.deepEqual(await entries(), [])
+  })
+
+  await t.test('Today keeps the same calendar date across a daylight-saving jump', async () => {
+    await db.account.update({ where: { id: other.id }, data: { timezone: 'America/New_York' } })
+    try {
+      for (const [timestamp, date] of [
+        ['2026-03-08T04:59:59Z', '2026-03-07'],
+        ['2026-03-08T05:00:00Z', '2026-03-08'],
+        ['2026-03-08T06:59:59Z', '2026-03-08'],
+        ['2026-03-08T07:00:00Z', '2026-03-08'],
+      ]) {
+        habitNow = new Date(timestamp)
+        const result = await readToday(otherCookie)
+        assert.equal(result.status, 200)
+        assert.equal((await result.json()).date, date)
+      }
+    } finally {
+      habitNow = new Date('2026-12-10T18:00:00Z')
+      await db.account.update({ where: { id: other.id }, data: { timezone: 'UTC' } })
+    }
+  })
+
+  const logging = { date: '2026-12-11', status: 'completed' }
+  await t.test('Today guards ownership, origin, session, stale account, and input before writes', async () => {
+    assert.equal((await send('/habits/today')).status, 401)
+    assert.equal((await writeHabit('PUT', todayPath, logging)).status, 401)
+    assert.equal((await writeHabit('PUT', todayPath, logging, ownerCookie, 'https://unrelated.example.test')).status, 403)
+    const otherHabit = await db.habit.findFirstOrThrow({ where: { accountId: other.id } })
+    for (const id of [otherHabit.id, randomUUID()]) {
+      assert.equal((await logToday(logging, `/habits/${id}/today`)).status, 404)
+    }
+    const stale = await send(todayPath, {
+      method: 'PUT', headers: { origin, cookie: ownerCookie, 'Content-Type': 'application/json', 'X-Expected-Account-Id': other.id },
+      body: JSON.stringify(logging),
+    })
+    assert.equal(stale.status, 409)
+    for (const body of [null, [], { ...logging, date: '2026-02-30' }, { ...logging, status: 'paused' }]) {
+      assert.equal((await logToday(body)).status, 400)
+    }
+    for (const id of ['invalid-id', '%ZZ']) {
+      assert.equal((await logToday(logging, `/habits/${id}/today`)).status, 400)
+    }
+    assert.deepEqual(await entries(), [])
+    const foreignEntries = await db.$queryRaw<Array<{ count: number }>>`
+      SELECT count(*)::int FROM habit_entries WHERE habit_id = ${otherHabit.id}::uuid
+    `
+    assert.equal(foreignEntries[0]?.count, 0)
+  })
+
+  await t.test('Today creates, repeats, and replaces an entry', async () => {
+    const first = await logToday(logging)
+    assert.equal(first.status, 200)
+    assert.deepEqual(await first.json(), { entry: { status: 'completed' } })
+
+    const repeated = await logToday(logging)
+    assert.equal(repeated.status, 200)
+    assert.deepEqual(await repeated.json(), { entry: { status: 'completed' } })
+
+    const correction = await logToday({ ...logging, status: 'skipped' })
+    assert.equal(correction.status, 200)
+    assert.deepEqual(await correction.json(), { entry: { status: 'skipped' } })
+
+    // A later request can replace the current status; no revision token is required.
+    const laterSave = await logToday(logging)
+    assert.equal(laterSave.status, 200)
+    assert.deepEqual(await laterSave.json(), { entry: { status: 'completed' } })
+    assert.deepEqual(await entries(), [{ date: logging.date, status: 'completed' }])
+    const snapshot = await (await readToday()).json()
+    assert.deepEqual(snapshot.habits.find((habit: { id: string }) => habit.id === ownerHabit.id).entry, { status: 'completed' })
   })
 })

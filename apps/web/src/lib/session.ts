@@ -1,11 +1,17 @@
 import { createContext } from 'svelte'
-import type { Account, Habit } from './api'
+import type { Account, Habit, HabitStatus, TodaySnapshot } from './api'
 
 export type HabitDraft = { accountId: string; id: string | null; title: string; detail: string }
 
 export const [getSession, setSession] = createContext<{
   readonly account: Account | null
   readonly habits: readonly Habit[] | null
+  readonly today: TodaySnapshot | null
+  readonly todayPending: string | null
+  readonly todayRetry: { readonly habitId: string; readonly status: HabitStatus } | null
+  readonly todayFeedback: { readonly message: string; readonly error: boolean } | null
+  logToday(habitId: string, status: HabitStatus): Promise<void>
+  retryToday(): Promise<void>
   readonly offline: boolean
   readonly loading: boolean
   readonly failure: string

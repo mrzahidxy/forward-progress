@@ -3,7 +3,7 @@
   import { dev } from '$app/env'
   import { afterNavigate } from '$app/navigation'
   import { page } from '$app/state'
-  import { failureMessage, request, RequestError, type Account, type Habit } from '#lib/api.ts'
+  import { failureMessage, request, RequestError, type Account, type Habit, type HabitEntry, type HabitStatus, type TodaySnapshot } from '#lib/api.ts'
   import { setSession, type HabitDraft } from '#lib/session.ts'
   import SignIn from './SignIn.svelte'
   import type { LayoutProps } from './$types'
@@ -25,6 +25,11 @@
   let habitSuccess = $state.raw<{ accountId: string; message: string } | null>(null)
   let signInGeneration = 0
   let habits = $state.raw<readonly Habit[] | null>(null)
+  type TodaySelection = { accountId: string; date: string; habitId: string; status: HabitStatus }
+  let today = $state.raw<TodaySnapshot | null>(null)
+  let todayPending = $state.raw<TodaySelection | null>(null)
+  let todayRetry = $state.raw<TodaySelection | null>(null)
+  let todayFeedback = $state.raw<{ accountId: string; date?: string; message: string; error: boolean } | null>(null)
   let offline = $state(false)
   let loading = $state(true)
   let checked = $state(false)
@@ -38,6 +43,15 @@
   setSession({
     get account() { return account },
     get habits() { return habits },
+    get today() { return today },
+    get todayPending() { return todayPending?.habitId ?? null },
+    get todayRetry() { return todayRetry && isCurrentToday(todayRetry) ? todayRetry : null },
+    get todayFeedback() {
+      return todayFeedback && todayFeedback.accountId === account?.id &&
+        (!todayFeedback.date || !today || todayFeedback.date === today.date) ? todayFeedback : null
+    },
+    logToday,
+    async retryToday() { if (todayRetry) await saveTodayEntry(todayRetry) },
     get offline() { return offline },
     get loading() { return loading },
     get failure() { return failure },
@@ -122,10 +136,12 @@
     failure = ''
     try {
       const path = currentPath === '/settings' ? '/session' : '/habits?include=account'
-      const snapshot = await request<{ account: Account; habits?: Habit[] }>(path, options)
+      const daily = currentPath === '/today' ? await request<TodaySnapshot>('/habits/today', options) : null
+      const snapshot = daily ?? await request<{ account: Account; habits?: Habit[] }>(path, options)
       if (controller.signal.aborted) return false
       acceptAccount(snapshot.account)
       habits = snapshot.habits ?? null
+      today = daily
       return Array.isArray(habits)
     } catch (error) {
       if (controller.signal.aborted) return false
@@ -136,6 +152,7 @@
         failure = failureMessage(error)
       }
       habits = null
+      today = null
       return false
     } finally {
       if (!controller.signal.aborted) {
@@ -149,9 +166,77 @@
   function acceptAccount(current: Account) {
     if (draft && draft.accountId !== current.id) resetHabitEditor()
     if (habitSuccess && habitSuccess.accountId !== current.id) habitSuccess = null
+    const todayOwner = today?.account.id ?? todayPending?.accountId ?? todayRetry?.accountId ?? todayFeedback?.accountId
+    if (todayOwner && todayOwner !== current.id) resetToday()
     if (!account) notice = ''
     if (account?.id !== current.id) signInGeneration++
     account = current
+  }
+
+  function resetToday() {
+    today = null
+    todayPending = null
+    todayRetry = null
+    todayFeedback = null
+  }
+
+  function isCurrentToday(selection: TodaySelection) {
+    return selection.accountId === account?.id && today?.date === selection.date &&
+      today.account.id === selection.accountId && today.habits.some(habit => habit.id === selection.habitId)
+  }
+
+  async function logToday(habitId: string, status: HabitStatus) {
+    const snapshot = today
+    const habit = snapshot?.habits.find(row => row.id === habitId)
+    if (!snapshot || !habit || habit.entry?.status === status) return
+    await saveTodayEntry({ accountId: snapshot.account.id, date: snapshot.date, habitId, status })
+  }
+
+  async function saveTodayEntry(selection: TodaySelection) {
+    if (loading || offline || todayPending || !isCurrentToday(selection)) return
+    const { accountId, date, habitId, status } = selection
+    const submittedGeneration = signInGeneration
+    todayPending = selection
+    todayRetry = null
+    todayFeedback = null
+    try {
+      const { entry } = await request<{ entry: HabitEntry }>(`/habits/${habitId}/today`, {
+        method: 'PUT', signal: AbortSignal.timeout(15_000),
+        headers: { 'Content-Type': 'application/json', 'X-Expected-Account-Id': accountId },
+        body: JSON.stringify({ date, status }),
+      })
+      if (todayPending !== selection || account?.id !== accountId) return
+      todayFeedback = { accountId, date, message: status === 'completed' ? 'Completed. Saved.' : 'Skipped. Saved.', error: false }
+      if (today && isCurrentToday(selection)) {
+        today = { ...today, habits: today.habits.map(habit => habit.id === habitId ? { ...habit, entry } : habit) }
+      }
+      // Replace a read that may still be returning the snapshot from before the write.
+      if (loading && currentPath === '/today') void refreshSession()
+    } catch (error) {
+      if (todayPending !== selection) return
+      if (account && account.id !== accountId) return
+      todayFeedback = { accountId, message: failureMessage(error), error: true }
+      if (error instanceof RequestError) {
+        if (error.status === 404 || (error.status === 409 && error.code === 'DAY_CHANGED')) {
+          void refreshSession()
+          return
+        }
+        if (error.status === 401 || error.status === 409) {
+          todayRetry = selection
+          if (submittedGeneration === signInGeneration) {
+            account = null
+            habits = null
+            today = null
+            notice = 'Your session changed. Sign in again to continue.'
+          }
+          void refreshSession()
+          return
+        }
+      }
+      todayRetry = selection
+    } finally {
+      if (todayPending === selection) todayPending = null
+    }
   }
 
   function resetHabitEditor() {
@@ -196,6 +281,7 @@
         if (submittedGeneration === signInGeneration) {
           account = null
           habits = null
+          today = null
           notice = 'Your session changed. Sign in again to continue.'
         }
         await refreshSession()
@@ -236,6 +322,7 @@
       await request<void>('/session', { method: 'DELETE' })
       cancelSessionCheck()
       resetHabitEditor()
+      resetToday()
       account = null
       habits = null
       loading = false

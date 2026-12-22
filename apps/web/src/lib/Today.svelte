@@ -1,25 +1,33 @@
 <script lang="ts">
-  import HabitList from './HabitList.svelte'
   import { getSession } from './session'
 
   const session = getSession()
   const timezone = $derived(session.account?.timezone)
-  let date = $state('')
+  const snapshot = $derived(session.today)
+  const date = $derived(snapshot && new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeZone: 'UTC' })
+    .format(new Date(`${snapshot.date}T00:00:00Z`)))
+  const completed = $derived(snapshot?.habits.filter(habit => habit.entry?.status === 'completed').length ?? 0)
+  const retry = $derived(session.todayRetry)
+  const saving = $derived(session.todayPending !== null)
+  let hoveredTooltip = $state<string | null>(null)
+  let focusedTooltip = $state<string | null>(null)
+  const openTooltip = $derived(hoveredTooltip ?? focusedTooltip)
+
+  function dismissTooltip(event: KeyboardEvent) {
+    if (event.key !== 'Escape') return
+    hoveredTooltip = null
+    focusedTooltip = null
+  }
 
   $effect(() => {
-    if (!timezone) {
-      date = ''
-      return
-    }
+    if (!timezone) return
 
     const formatter = new Intl.DateTimeFormat(undefined, { dateStyle: 'full', timeZone: timezone })
     let timer: ReturnType<typeof setTimeout>
 
-    function refreshDate() {
-      clearTimeout(timer)
+    function scheduleRollover() {
       const now = Date.now()
       const currentDate = formatter.format(now)
-      date = currentDate
 
       // Search for the date boundary in the account's timezone, including DST changes.
       let sameDay = now
@@ -30,24 +38,105 @@
         else nextDay = midpoint
       }
 
-      timer = setTimeout(refreshDate, nextDay - Date.now())
+      timer = setTimeout(() => {
+        if (!session.offline) void session.refreshHabits()
+        scheduleRollover()
+      }, nextDay - Date.now())
     }
 
-    function becameVisible() {
-      if (document.visibilityState === 'visible') refreshDate()
-    }
-
-    refreshDate()
-    document.addEventListener('visibilitychange', becameVisible)
-    return () => {
-      clearTimeout(timer)
-      document.removeEventListener('visibilitychange', becameVisible)
-    }
+    scheduleRollover()
+    return () => clearTimeout(timer)
   })
 </script>
+
+<svelte:window onkeydown={dismissTooltip} />
+
+{#snippet iconAction(id: string, label: string, name: string, icon: 'check' | 'skip-forward', disabled: boolean, action: () => void)}
+  <span class="icon-action" role="presentation"
+    onpointerenter={(event) => { if (event.pointerType !== 'touch') hoveredTooltip = id }}
+    onpointerleave={() => { if (hoveredTooltip === id) hoveredTooltip = null }}>
+    <button type="button" class="icon-button" class:secondary={icon === 'skip-forward'} aria-label={name}
+      aria-describedby={openTooltip === id ? id : undefined} {disabled} onclick={action}
+      onfocus={() => { hoveredTooltip = null; focusedTooltip = id }}
+      onblur={() => { if (focusedTooltip === id) focusedTooltip = null }}>
+      <span class="action-icon" class:check={icon === 'check'} aria-hidden="true"></span>
+    </button>
+    {#if openTooltip === id}
+      <span class="action-tooltip" {id} role="tooltip">{label}</span>
+    {/if}
+  </span>
+{/snippet}
 
 <header class="page-header">
   <h1>Today</h1>
   {#if !session.offline && !session.loading && !session.failure && date}<p>{date}</p>{/if}
 </header>
-<HabitList title="Your daily habits" />
+
+{#if session.todayFeedback}
+  <p class="notice" role={session.todayFeedback.error ? 'alert' : 'status'}>{session.todayFeedback.message}</p>
+{/if}
+{#if !session.offline && session.loading}
+  <p role="status">Loading habits…</p>
+{:else if !session.offline && snapshot}
+  <section class="surface" aria-labelledby="today-progress">
+    <h2 id="today-progress">Your progress today</h2>
+    <p>{completed} of {snapshot.habits.length} habits completed</p>
+  </section>
+  <section class="surface" aria-labelledby="today-habits">
+    <h2 id="today-habits">Your daily habits</h2>
+    {#if snapshot.habits.length}
+      <ul class="habit-list">
+        {#each snapshot.habits as habit (habit.id)}
+          <li class="today-habit">
+            <div>
+              <strong>{habit.title}</strong>
+              {#if habit.detail}<p>{habit.detail}</p>{/if}
+              {#if session.todayPending === habit.id}<p role="status">Saving…</p>
+              {:else if habit.entry}<p>{habit.entry.status === 'completed' ? 'Completed' : 'Skipped'}</p>{/if}
+            </div>
+            <div class="today-actions">
+              {@render iconAction(`complete-${habit.id}`, 'Mark complete', `Mark ${habit.title} complete`, 'check',
+                saving || habit.entry?.status === 'completed', () => session.logToday(habit.id, 'completed'))}
+              {@render iconAction(`skip-${habit.id}`, 'Skip today', `Skip ${habit.title} today`, 'skip-forward',
+                saving || habit.entry?.status === 'skipped', () => session.logToday(habit.id, 'skipped'))}
+              {#if retry?.habitId === habit.id}
+                <button class="secondary" disabled={saving} onclick={() => session.retryToday()}>
+                  {retry.status === 'completed' ? 'Retry completion' : 'Retry skip'}
+                </button>
+              {/if}
+            </div>
+          </li>
+        {/each}
+      </ul>
+    {:else}
+      <p>No habits yet.</p>
+    {/if}
+  </section>
+{/if}
+
+<style>
+  section + section { margin-top: 1rem; }
+  .today-habit { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; overflow-wrap: anywhere; }
+  .today-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .icon-action { position: relative; }
+  .icon-button { display: grid; place-items: center; inline-size: 44px; block-size: 44px; padding: 0; }
+  .action-icon {
+    inline-size: 20px;
+    block-size: 20px;
+    background: currentColor;
+    mask: url('/icons/skip-forward.svg') center / contain no-repeat;
+  }
+  .action-icon.check { mask-image: url('/icons/check.svg'); }
+  .action-tooltip {
+    position: absolute;
+    inset-block-end: 100%;
+    inset-inline-end: 0;
+    z-index: 1;
+    padding: .3rem .55rem;
+    border-radius: .35rem;
+    background: var(--green);
+    color: white;
+    font-size: .875rem;
+    white-space: nowrap;
+  }
+</style>

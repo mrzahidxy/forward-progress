@@ -13,14 +13,14 @@ import { createHabitRoutes } from './habit.routes.js'
 import { createAccountRoutes } from './account.routes.js'
 import { createSessionRoutes } from './session.routes.js'
 
-export function createApiRouter(db: Database, { origin, secure }: { origin: string; secure: boolean }) {
+export function createApiRouter(db: Database, { origin, secure, now }: { origin: string; secure: boolean; now?: () => Date }) {
   const router = Router()
   const sessions = createSessionService(db)
   const cookie = createSessionCookie(secure)
   const requireAccount = createRequireAccount(sessions, cookie)
   const sessionController = createSessionController(sessions, cookie)
   const accountController = createAccountController(sessions, cookie)
-  const habitController = createHabitController(createHabitService(db))
+  const habitController = createHabitController(createHabitService(db), now)
 
   router.use(createApiRequestMiddleware(origin))
   router.use(express.json({ limit: '4kb' }))

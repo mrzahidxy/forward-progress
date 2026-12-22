@@ -1,16 +1,46 @@
 import type { Request } from 'express'
-import { isHabitId, parseHabitWrite } from '../schemas/habit.schema.js'
+import { isHabitId, parseHabitEntryWrite, parseHabitWrite } from '../schemas/habit.schema.js'
 import type { createHabitService } from '../services/habit.service.js'
 import type { AuthenticatedResponse } from '../types/http.js'
+import { accountLocalDate } from '../utils/timezone.js'
 
 const invalidHabit = { error: 'Enter a single-line title of 1 to 80 characters and optional detail of up to 500 characters. Remove any null characters.' }
 
-export function createHabitController(habits: ReturnType<typeof createHabitService>) {
+export function createHabitController(habits: ReturnType<typeof createHabitService>, now = () => new Date()) {
   return {
     async list(req: Request, res: AuthenticatedResponse) {
       const { account } = res.locals
       const list = await habits.listForAccount(account.id)
       res.json(req.query.include === 'account' ? { account, habits: list } : { habits: list })
+    },
+    async today(_req: Request, res: AuthenticatedResponse) {
+      const { account } = res.locals
+      const date = accountLocalDate(now(), account.timezone)
+      res.json({ account, date, habits: await habits.todayForAccount(account.id, date) })
+    },
+    async logToday(req: Request, res: AuthenticatedResponse): Promise<void> {
+      const { id } = req.params
+      const input = parseHabitEntryWrite(req.body)
+      if (!isHabitId(id) || !input) {
+        res.status(400).json({ error: 'Select a valid habit, date, and status.' })
+        return
+      }
+
+      const { account } = res.locals
+      if (input.date !== accountLocalDate(now(), account.timezone)) {
+        res.status(409).json({ code: 'DAY_CHANGED', error: 'A new day has started. Review Today before saving.' })
+        return
+      }
+
+      const result = await habits.saveEntryForAccount(account.id, id, input)
+      switch (result.kind) {
+        case 'saved':
+          res.json({ entry: result.entry })
+          return
+        case 'missing':
+          res.status(404).json({ error: 'Habit not found.' })
+          return
+      }
     },
     async create(req: Request, res: AuthenticatedResponse): Promise<void> {
       const input = parseHabitWrite(req.body)

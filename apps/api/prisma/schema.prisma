@@ -26,9 +26,27 @@ model Habit {
   title     String
   detail    String?
   account   Account @relation(fields: [accountId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "habits_account_id_accounts_id_fk")
+  entries   HabitEntry[]
 
   @@index([accountId], map: "habits_account_idx")
   @@map("habits")
+}
+
+enum HabitEntryStatus {
+  completed
+  skipped
+
+  @@map("habit_entry_status")
+}
+
+model HabitEntry {
+  habitId String          @map("habit_id") @db.Uuid
+  date    DateTime        @db.Date
+  status  HabitEntryStatus
+  habit   Habit           @relation(fields: [habitId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "habit_entries_habit_id_habits_id_fk")
+
+  @@id([habitId, date], map: "habit_entries_pkey")
+  @@map("habit_entries")
 }
 
 model Session {

@@ -1,11 +1,12 @@
 import type { Database } from '../db/index.js'
 import type { Habit } from '../generated/prisma/client.js'
 import { Prisma } from '../generated/prisma/client.js'
-import type { HabitWrite } from '../schemas/habit.schema.js'
+import type { HabitEntryWrite, HabitWrite } from '../schemas/habit.schema.js'
 
 type HabitResult = Pick<Habit, 'id' | 'title' | 'detail'>
 
 const publicHabit = { id: true, title: true, detail: true } as const
+const publicEntry = { status: true } as const
 
 export function createHabitService(db: Database) {
   return {
@@ -26,6 +27,27 @@ export function createHabitService(db: Database) {
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') return null
         throw error
       }
+    },
+    async todayForAccount(accountId: string, date: string) {
+      const rows = await db.habit.findMany({
+        where: { accountId },
+        select: { ...publicHabit, entries: { where: { date: new Date(`${date}T00:00:00Z`) }, select: publicEntry } },
+        orderBy: [{ title: 'asc' }, { id: 'asc' }],
+      })
+      return rows.map(({ entries, ...habit }) => ({ ...habit, entry: entries[0] ?? null }))
+    },
+    async saveEntryForAccount(accountId: string, habitId: string, input: HabitEntryWrite) {
+      const habit = await db.habit.findUnique({ where: { id: habitId, accountId }, select: { id: true } })
+      if (!habit) return { kind: 'missing' } as const
+
+      const key = { habitId, date: new Date(`${input.date}T00:00:00Z`) }
+      const entry = await db.habitEntry.upsert({
+        where: { habitId_date: key },
+        create: { ...key, status: input.status },
+        update: { status: input.status },
+        select: publicEntry,
+      })
+      return { kind: 'saved', entry } as const
     },
   }
 }
