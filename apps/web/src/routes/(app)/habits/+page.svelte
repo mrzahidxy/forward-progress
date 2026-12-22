@@ -4,12 +4,14 @@
   import type { Habit } from '#lib/api.ts'
   import { getSession } from '#lib/session.ts'
   import HabitEditor from './HabitEditor.svelte'
+  import HabitHistory from './HabitHistory.svelte'
 
   const session = getSession()
   let newButton: HTMLButtonElement
   let heading: HTMLHeadingElement
   let trigger: HTMLElement | null = null
   let reviewing = $state(false)
+  let historyHabit = $state<Habit | null>(null)
   let resumeBlocked = $derived(reviewing && (session.habitCreateReview !== 'complete' || session.loading || session.offline || !session.habits))
 
   function open(habit?: Habit, source = newButton) {
@@ -61,7 +63,10 @@
   {/if}
   <button class="secondary" onclick={close}>Cancel draft</button>
 {/if}
-<HabitList title="Your habits" onEdit={open} />
+<HabitList title="Your habits" onEdit={open} onHistory={(habit) => historyHabit = historyHabit?.id === habit.id ? null : habit} />
+{#if historyHabit}
+  <HabitHistory habit={historyHabit} onClose={() => historyHabit = null} />
+{/if}
 {#if session.habitDraft}
   <HabitEditor draft={session.habitDraft} {reviewing} onClose={close} onCheck={checkList} />
 {/if}

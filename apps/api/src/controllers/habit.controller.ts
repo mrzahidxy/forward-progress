@@ -1,5 +1,5 @@
 import type { Request } from 'express'
-import { isHabitId, parseHabitEntryWrite, parseHabitWrite } from '../schemas/habit.schema.js'
+import { isHabitId, parseHabitEntryWrite, validateHabitWrite } from '../schemas/habit.schema.js'
 import type { createHabitService } from '../services/habit.service.js'
 import type { AuthenticatedResponse } from '../types/http.js'
 import { accountLocalDate } from '../utils/timezone.js'
@@ -17,6 +17,38 @@ export function createHabitController(habits: ReturnType<typeof createHabitServi
       const { account } = res.locals
       const date = accountLocalDate(now(), account.timezone)
       res.json({ account, date, habits: await habits.todayForAccount(account.id, date) })
+    },
+    async history(req: Request, res: AuthenticatedResponse): Promise<void> {
+      const { id } = req.params
+      if (!isHabitId(id)) {
+        res.status(400).json({ error: 'Select a habit with a valid ID.' })
+        return
+      }
+      const entries = await habits.historyForAccount(res.locals.account.id, id)
+      if (!entries) {
+        res.status(404).json({ error: 'Habit not found.' })
+        return
+      }
+      res.json({ entries })
+    },
+    async correctEntry(req: Request, res: AuthenticatedResponse): Promise<void> {
+      const { id, date } = req.params
+      const input = parseHabitEntryWrite({ date, status: req.body?.status })
+      if (!isHabitId(id) || !input) {
+        res.status(400).json({ error: 'Select a valid habit, date, and status.' })
+        return
+      }
+      const { account } = res.locals
+      if (input.date > accountLocalDate(now(), account.timezone)) {
+        res.status(400).json({ error: 'Future dates cannot be changed.' })
+        return
+      }
+      const result = await habits.saveEntryForAccount(account.id, id, input)
+      if (result.kind === 'missing') {
+        res.status(404).json({ error: 'Habit not found.' })
+        return
+      }
+      res.json({ entry: result.entry })
     },
     async logToday(req: Request, res: AuthenticatedResponse): Promise<void> {
       const { id } = req.params
@@ -43,7 +75,7 @@ export function createHabitController(habits: ReturnType<typeof createHabitServi
       }
     },
     async create(req: Request, res: AuthenticatedResponse): Promise<void> {
-      const input = parseHabitWrite(req.body)
+      const input = validateHabitWrite(req.body).value
       if (!input) {
         res.status(400).json(invalidHabit)
         return
@@ -59,7 +91,7 @@ export function createHabitController(habits: ReturnType<typeof createHabitServi
         return
       }
 
-      const input = parseHabitWrite(req.body)
+      const input = validateHabitWrite(req.body).value
       if (!input) {
         res.status(400).json(invalidHabit)
         return

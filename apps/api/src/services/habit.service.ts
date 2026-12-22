@@ -36,6 +36,14 @@ export function createHabitService(db: Database) {
       })
       return rows.map(({ entries, ...habit }) => ({ ...habit, entry: entries[0] ?? null }))
     },
+    async historyForAccount(accountId: string, habitId: string) {
+      const habit = await db.habit.findUnique({
+        where: { id: habitId, accountId },
+        select: { entries: { select: { date: true, status: true }, orderBy: { date: 'desc' } } },
+      })
+      if (!habit) return null
+      return habit.entries.map(({ date, status }) => ({ date: date.toISOString().slice(0, 10), status }))
+    },
     async saveEntryForAccount(accountId: string, habitId: string, input: HabitEntryWrite) {
       const habit = await db.habit.findUnique({ where: { id: habitId, accountId }, select: { id: true } })
       if (!habit) return { kind: 'missing' } as const

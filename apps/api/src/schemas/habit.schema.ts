@@ -1,19 +1,30 @@
 export type HabitWrite = { title: string; detail: string | null }
 export type HabitEntryWrite = { date: string; status: 'completed' | 'skipped' }
 
-export function parseHabitWrite(body: unknown): HabitWrite | undefined {
-  if (!body || typeof body !== 'object' || Array.isArray(body)) return
+export function validateHabitWrite(body: unknown): {
+  value: HabitWrite | undefined
+  titleError: string
+  detailError: string
+} {
+  const invalidTitle = 'Enter a single-line title of 1–80 characters.'
+  const invalidDetail = 'Enter up to 500 characters without null characters.'
+  if (!body || typeof body !== 'object' || Array.isArray(body))
+    return { value: undefined, titleError: invalidTitle, detailError: '' }
 
   const fields = body as Record<string, unknown>
-  if (typeof fields.title !== 'string') return
-  if (fields.detail != null && typeof fields.detail !== 'string') return
+  const title = typeof fields.title === 'string' ? fields.title.trim() : ''
+  const rawDetail = typeof fields.detail === 'string' ? fields.detail.trim() : ''
+  const detail = rawDetail || null
+  const titleError = typeof fields.title !== 'string' || !title || title.length > 80 ||
+    /[\r\n\u2028\u2029]/.test(title) || title.includes('\0') ? invalidTitle : ''
+  const detailError = fields.detail != null && typeof fields.detail !== 'string' ||
+    !!detail && (detail.length > 500 || detail.includes('\0')) ? invalidDetail : ''
 
-  const title = fields.title.trim()
-  const detail = fields.detail?.trim() || null
-  if (!title || title.length > 80 || /[\r\n\u2028\u2029]/.test(title) || title.includes('\0')) return
-  if (detail && (detail.length > 500 || detail.includes('\0'))) return
-
-  return { title, detail }
+  return {
+    value: titleError || detailError ? undefined : { title, detail },
+    titleError,
+    detailError,
+  }
 }
 
 export function isHabitId(value: unknown): value is string {

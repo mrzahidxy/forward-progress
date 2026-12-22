@@ -1,5 +1,6 @@
 <script lang="ts">
   import { getSession, type HabitDraft } from '#lib/session.ts'
+  import { validateHabitWrite } from '../../../../../api/src/schemas/habit.schema.js'
 
   let { draft, reviewing, onClose, onCheck }: {
     draft: HabitDraft
@@ -15,10 +16,9 @@
   let error = $derived(session.habitError)
   let unavailable = $derived(session.habitUnavailable)
   let reviewRequired = $derived(session.habitCreateReview === 'required')
-  let title = $derived(draft.title.trim())
-  let detail = $derived(draft.detail.trim())
-  let titleError = $derived(!title || title.length > 80 || /[\r\n\u2028\u2029\x00]/.test(title) ? 'Enter a single-line title of 1–80 characters.' : '')
-  let detailError = $derived(detail.length > 500 || detail.includes('\0') ? 'Enter up to 500 characters without null characters.' : '')
+  let validation = $derived(validateHabitWrite({ title: draft.title, detail: draft.detail }))
+  let titleError = $derived(validation.titleError)
+  let detailError = $derived(validation.detailError)
 
   $effect(() => {
     if (reviewing) dialog.close()

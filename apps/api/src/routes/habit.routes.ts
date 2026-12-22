@@ -24,6 +24,8 @@ export function createHabitRoutes(controller: ReturnType<typeof createHabitContr
   const router = Router()
   router.get('/', requireAccount, controller.list)
   router.get('/today', requireAccount, controller.today)
+  router.get('/:id/entries', requireAccount, controller.history)
+  router.put('/:id/entries/:date', requireAccount, requireExpectedAccount, controller.correctEntry)
   router.post('/', requireAccount, requireExpectedAccount, controller.create)
   router.put('/:id', requireAccount, requireExpectedAccount, controller.update)
   router.put('/:id/today', requireAccount, requireExpectedAccount, controller.logToday)
