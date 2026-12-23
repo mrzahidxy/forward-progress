@@ -16,7 +16,7 @@ test('Foundation on PostgreSQL', async t => {
     'Integration tests require a disposable local database named forward_test.')
 
   const prismaCli = fileURLToPath(new URL('./build/index.js', import.meta.resolve('prisma/package.json')))
-  const migrationEnv = { ...process.env, DATABASE_URL: database.href }
+  const migrationEnv = { ...process.env, DATABASE_URL: database.toString() }
   for (let run = 0; run < 2; run++) {
     execFileSync(process.execPath, [prismaCli, 'migrate', 'deploy'], { env: migrationEnv, stdio: 'inherit' })
   }
