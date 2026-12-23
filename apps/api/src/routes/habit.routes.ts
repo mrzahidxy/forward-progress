@@ -28,6 +28,7 @@ export function createHabitRoutes(controller: ReturnType<typeof createHabitContr
   router.put('/:id/entries/:date', requireAccount, requireExpectedAccount, controller.correctEntry)
   router.post('/', requireAccount, requireExpectedAccount, controller.create)
   router.put('/:id', requireAccount, requireExpectedAccount, controller.update)
+  router.put('/:id/status', requireAccount, requireExpectedAccount, controller.setStatus)
   router.put('/:id/today', requireAccount, requireExpectedAccount, controller.logToday)
   router.use(handleMalformedHabitId)
   return router

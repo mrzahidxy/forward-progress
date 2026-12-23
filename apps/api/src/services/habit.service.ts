@@ -3,9 +3,9 @@ import type { Habit } from '../generated/prisma/client.js'
 import { Prisma } from '../generated/prisma/client.js'
 import type { HabitEntryWrite, HabitWrite } from '../schemas/habit.schema.js'
 
-type HabitResult = Pick<Habit, 'id' | 'title' | 'detail'>
+type HabitResult = Pick<Habit, 'id' | 'title' | 'detail' | 'status'>
 
-const publicHabit = { id: true, title: true, detail: true } as const
+const publicHabit = { id: true, title: true, detail: true, status: true } as const
 const publicEntry = { status: true } as const
 
 export function createHabitService(db: Database) {
@@ -28,9 +28,17 @@ export function createHabitService(db: Database) {
         throw error
       }
     },
+    async setStatusForAccount(accountId: string, id: string, status: Habit['status']): Promise<HabitResult | null> {
+      try {
+        return await db.habit.update({ where: { id, accountId }, data: { status }, select: publicHabit })
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') return null
+        throw error
+      }
+    },
     async todayForAccount(accountId: string, date: string) {
       const rows = await db.habit.findMany({
-        where: { accountId },
+        where: { accountId, status: 'active' },
         select: { ...publicHabit, entries: { where: { date: new Date(`${date}T00:00:00Z`) }, select: publicEntry } },
         orderBy: [{ title: 'asc' }, { id: 'asc' }],
       })

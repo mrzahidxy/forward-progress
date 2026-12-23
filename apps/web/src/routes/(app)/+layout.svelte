@@ -3,7 +3,7 @@
   import { dev } from '$app/env'
   import { afterNavigate } from '$app/navigation'
   import { page } from '$app/state'
-  import { failureMessage, request, RequestError, type Account, type Habit, type HabitEntry, type HabitStatus, type TodaySnapshot } from '#lib/api.ts'
+import { failureMessage, request, RequestError, type Account, type Habit, type HabitEntry, type HabitLifecycle, type HabitStatus, type TodaySnapshot } from '#lib/api.ts'
   import { setSession, type HabitDraft } from '#lib/session.ts'
   import SignIn from './SignIn.svelte'
   import type { LayoutProps } from './$types'
@@ -23,6 +23,7 @@
   let habitUnavailable = $state(false)
   let habitError = $state('')
   let habitSuccess = $state.raw<{ accountId: string; message: string } | null>(null)
+  let lifecyclePending = $state<string | null>(null)
   let signInGeneration = 0
   let habits = $state.raw<readonly Habit[] | null>(null)
   type TodaySelection = { accountId: string; date: string; habitId: string; status: HabitStatus }
@@ -64,11 +65,13 @@
       draft = value
     },
     get habitPending() { return !!pendingDraft },
+    get habitLifecyclePending() { return lifecyclePending !== null },
     get habitCreateReview() { return habitCreateReview },
     get habitUnavailable() { return habitUnavailable },
     get habitError() { return habitError },
     get habitSuccess() { return habitSuccess && habitSuccess.accountId === account?.id ? habitSuccess.message : '' },
     saveHabit,
+    async setHabitStatus(habitId, status) { await updateHabitStatus(habitId, status) },
     refreshHabits: refreshSession,
     checkHabitList,
     register,
@@ -297,6 +300,32 @@
       }
     } finally {
       if (pendingDraft === submitted) pendingDraft = null
+    }
+  }
+
+  async function updateHabitStatus(habitId: string, status: HabitLifecycle) {
+    const current = habits?.find(habit => habit.id === habitId)
+    const accountId = account?.id
+    if (!current || !accountId || lifecyclePending || offline) return
+    lifecyclePending = habitId
+    habitError = ''
+    try {
+      await request<{ habit: Habit }>(`/habits/${habitId}/status`, {
+        method: 'PUT', signal: AbortSignal.timeout(15_000),
+        headers: { 'Content-Type': 'application/json', 'X-Expected-Account-Id': accountId },
+        body: JSON.stringify({ status }),
+      })
+      if (account?.id === accountId) {
+        habitSuccess = { accountId, message: status === 'paused' ? 'Habit paused. History kept.' :
+          status === 'archived' ? 'Habit archived. History kept.' : status === 'active' && current.status === 'archived' ?
+            'Habit restored. History kept.' : 'Habit resumed. History kept.' }
+        void refreshSession()
+      }
+    } catch (error) {
+      if (account?.id === accountId) habitError = failureMessage(error)
+      if (error instanceof RequestError && error.status === 401) void refreshSession()
+    } finally {
+      if (lifecyclePending === habitId) lifecyclePending = null
     }
   }
   function signedIn(current: Account) {

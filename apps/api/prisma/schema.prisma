@@ -25,11 +25,20 @@ model Habit {
   accountId String  @map("account_id") @db.Uuid
   title     String
   detail    String?
+  status    HabitStatus @default(active)
   account   Account @relation(fields: [accountId], references: [id], onDelete: NoAction, onUpdate: NoAction, map: "habits_account_id_accounts_id_fk")
   entries   HabitEntry[]
 
   @@index([accountId], map: "habits_account_idx")
   @@map("habits")
+}
+
+enum HabitStatus {
+  active
+  paused
+  archived
+
+  @@map("habit_status")
 }
 
 enum HabitEntryStatus {

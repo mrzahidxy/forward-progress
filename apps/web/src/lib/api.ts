@@ -1,5 +1,6 @@
 export type Account = { readonly id: string; readonly email: string; readonly timezone: string }
-export type Habit = { readonly id: string; readonly title: string; readonly detail: string | null }
+export type HabitLifecycle = 'active' | 'paused' | 'archived'
+export type Habit = { readonly id: string; readonly title: string; readonly detail: string | null; readonly status: HabitLifecycle }
 export type HabitStatus = 'completed' | 'skipped'
 export type HabitEntry = { readonly status: HabitStatus }
 export type TodaySnapshot = {

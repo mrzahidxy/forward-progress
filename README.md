@@ -36,7 +36,8 @@ To create a repeatable demo account and three sample habits, set `SEED_EMAIL`, `
 npm run db:seed
 ```
 
-The seed command is explicit and never runs during startup, build, or migration. It requires a loopback PostgreSQL URL and local HTTP `APP_ORIGIN`, and refuses `NODE_ENV=production`. It updates the configured demo account and adds only sample habits that are missing. Keep the seed password unique to this local app, and never copy it into shared docs or production configuration. The separate `npm run account:create` command remains the operator provisioning path.
+The seed command is explicit and never runs during startup, build, or migration. It requires a loopback PostgreSQL URL and local HTTP `APP_ORIGIN`, and refuses `NODE_ENV=production`. It updates the configured demo account and resets five sample habits and their recent completed or skipped entries to the documented fixture states, including paused and archived examples. Keep the seed password unique to this local app, and never copy it into shared docs or production configuration. The separate `npm run account:create` command remains the operator provisioning path.
+
 
 ## Architecture decisions and current boundary
 

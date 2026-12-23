@@ -57,13 +57,15 @@
   </button>
 </header>
 {#if session.habitSuccess}<p class="notice" role="status">{session.habitSuccess}</p>{/if}
+{#if session.habitError}<p class="notice" role="alert">{session.habitError}</p>{/if}
 {#if reviewing && session.habitDraft}
   {#if session.habitCreateReview === 'required' && !session.loading}
     <button class="secondary" disabled={session.offline} onclick={checkList}>Refresh Habits list</button>
   {/if}
   <button class="secondary" onclick={close}>Cancel draft</button>
 {/if}
-<HabitList title="Your habits" onEdit={open} onHistory={(habit) => historyHabit = historyHabit?.id === habit.id ? null : habit} />
+<HabitList title="Your habits" onEdit={open} onStatus={(habit, status) => session.setHabitStatus(habit.id, status)}
+  onHistory={(habit) => historyHabit = historyHabit?.id === habit.id ? null : habit} />
 {#if historyHabit}
   <HabitHistory habit={historyHabit} onClose={() => historyHabit = null} />
 {/if}

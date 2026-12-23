@@ -1,5 +1,5 @@
 import { createContext } from 'svelte'
-import type { Account, Habit, HabitStatus, TodaySnapshot } from './api'
+import type { Account, Habit, HabitLifecycle, HabitStatus, TodaySnapshot } from './api'
 
 export type HabitDraft = { accountId: string; id: string | null; title: string; detail: string }
 
@@ -22,11 +22,13 @@ export const [getSession, setSession] = createContext<{
   refreshHabits(): Promise<boolean>
   checkHabitList(): Promise<void>
   readonly habitPending: boolean
+  readonly habitLifecyclePending: boolean
   readonly habitCreateReview: 'required' | 'complete' | null
   readonly habitUnavailable: boolean
   readonly habitError: string
   readonly habitSuccess: string
   saveHabit(): Promise<void>
+  setHabitStatus(habitId: string, status: HabitLifecycle): Promise<void>
   register(account: Account): void
   signOut(): Promise<void>
 }>()

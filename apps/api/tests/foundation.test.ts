@@ -276,12 +276,12 @@ test('Foundation on PostgreSQL', async t => {
     const body = await created.json()
     const { id } = body.habit
     assert.match(id, /^[0-9a-f-]{36}$/i)
-    assert.deepEqual(body, { habit: { id, title: 'Read', detail: 'First line\nSecond line' } })
+    assert.deepEqual(body, { habit: { id, title: 'Read', detail: 'First line\nSecond line', status: 'active' } })
     assert.deepEqual((await storedHabits()).find(habit => habit.id === id), { ...body.habit, accountId: owner.id })
 
     const edited = await writeHabit('PUT', `/habits/${id}`, { accountId: other.id, title: ' Read more ', detail: ' Ten pages ' }, cookie)
     assert.equal(edited.status, 200)
-    const habit = { id, title: 'Read more', detail: 'Ten pages' }
+    const habit = { id, title: 'Read more', detail: 'Ten pages', status: 'active' }
     assert.deepEqual(await edited.json(), { habit })
     const list = await send('/habits', { headers: { cookie } })
     assert.equal(list.status, 200)
@@ -292,7 +292,7 @@ test('Foundation on PostgreSQL', async t => {
     assert.equal(duplicate.status, 201)
     const duplicateBody = await duplicate.json()
     assert.notEqual(duplicateBody.habit.id, id)
-    assert.deepEqual(duplicateBody, { habit: { id: duplicateBody.habit.id, title: habit.title, detail: null } })
+    assert.deepEqual(duplicateBody, { habit: { id: duplicateBody.habit.id, title: habit.title, detail: null, status: 'active' } })
   })
 
   await t.test('clears optional detail on replacement', async () => {
@@ -305,7 +305,7 @@ test('Foundation on PostgreSQL', async t => {
       await db.habit.update({ where: { id: habit.id }, data: { detail: 'Outside' } })
       const edited = await writeHabit('PUT', `/habits/${habit.id}`, { title: 'Walk', detail }, cookie)
       assert.equal(edited.status, 200)
-      assert.deepEqual(await edited.json(), { habit: { id: habit.id, title: 'Walk', detail: null } })
+      assert.deepEqual(await edited.json(), { habit: { id: habit.id, title: 'Walk', detail: null, status: 'active' } })
       assert.equal((await db.habit.findUniqueOrThrow({ where: { id: habit.id } })).detail, null)
     }
   })
@@ -365,7 +365,7 @@ test('Foundation on PostgreSQL', async t => {
     const own = await send('/habits', { headers: { cookie: ownerCookie } })
     assert.equal(own.status, 200)
     assert.deepEqual((await own.json()).habits.find((habit: { id: string }) => habit.id === original.id), {
-      id: original.id, title: original.title, detail: original.detail,
+      id: original.id, title: original.title, detail: original.detail, status: 'active',
     })
   })
 
@@ -395,7 +395,7 @@ test('Foundation on PostgreSQL', async t => {
     })
     const edited = await writeWithExpectation('PUT', editPath, other.id)
     assert.equal(edited.status, 200)
-    assert.deepEqual(await edited.json(), { habit: { id: otherHabit.id, title: body.title, detail: null } })
+    assert.deepEqual(await edited.json(), { habit: { id: otherHabit.id, title: body.title, detail: null, status: 'active' } })
     assert.deepEqual((await storedHabits()).find(row => row.id === otherHabit.id), {
       id: otherHabit.id, accountId: other.id, title: body.title, detail: null,
     })
@@ -508,5 +508,38 @@ test('Foundation on PostgreSQL', async t => {
     assert.deepEqual(await entries(), [{ date: logging.date, status: 'completed' }])
     const snapshot = await (await readToday()).json()
     assert.deepEqual(snapshot.habits.find((habit: { id: string }) => habit.id === ownerHabit.id).entry, { status: 'completed' })
+  })
+
+  await t.test('pause, resume, archive, and restore preserve history and Today eligibility', async () => {
+    const previousEntries = await entries()
+    const changeStatus = (id: string, status: unknown, cookie = ownerCookie) => writeHabit('PUT', `/habits/${id}/status`, { status }, cookie)
+    const paused = await changeStatus(ownerHabit.id, 'paused')
+    assert.equal(paused.status, 200)
+    assert.equal((await paused.json()).habit.status, 'paused')
+    assert.equal((await readToday()).status, 200)
+    assert.ok(!(await (await readToday()).json()).habits.some((habit: { id: string }) => habit.id === ownerHabit.id))
+    assert.deepEqual(await entries(), previousEntries)
+
+    const resumed = await changeStatus(ownerHabit.id, 'active')
+    assert.equal((await resumed.json()).habit.status, 'active')
+    assert.ok((await (await readToday()).json()).habits.some((habit: { id: string }) => habit.id === ownerHabit.id))
+
+    const archived = await changeStatus(ownerHabit.id, 'archived')
+    assert.equal((await archived.json()).habit.status, 'archived')
+    assert.ok(!(await (await readToday()).json()).habits.some((habit: { id: string }) => habit.id === ownerHabit.id))
+    assert.deepEqual(await entries(), previousEntries)
+    const history = await send(`/habits/${ownerHabit.id}/entries`, { headers: { cookie: ownerCookie } })
+    assert.equal(history.status, 200)
+    assert.deepEqual((await history.json()).entries, previousEntries)
+
+    const listed = await send('/habits', { headers: { cookie: ownerCookie } })
+    assert.equal((await listed.json()).habits.find((habit: { id: string }) => habit.id === ownerHabit.id).status, 'archived')
+    assert.equal((await changeStatus(ownerHabit.id, 'invalid')).status, 400)
+    assert.equal((await changeStatus(ownerHabit.id, 'paused', otherCookie)).status, 404)
+
+    const restored = await changeStatus(ownerHabit.id, 'active')
+    assert.equal((await restored.json()).habit.status, 'active')
+    assert.ok((await (await readToday()).json()).habits.some((habit: { id: string }) => habit.id === ownerHabit.id))
+    assert.deepEqual(await entries(), previousEntries)
   })
 })

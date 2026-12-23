@@ -1,4 +1,5 @@
 export type HabitWrite = { title: string; detail: string | null }
+export type HabitStatus = 'active' | 'paused' | 'archived'
 export type HabitEntryWrite = { date: string; status: 'completed' | 'skipped' }
 
 export function validateHabitWrite(body: unknown): {
@@ -29,6 +30,10 @@ export function validateHabitWrite(body: unknown): {
 
 export function isHabitId(value: unknown): value is string {
   return typeof value === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
+}
+
+export function parseHabitStatus(value: unknown): HabitStatus | undefined {
+  return value === 'active' || value === 'paused' || value === 'archived' ? value : undefined
 }
 
 export function parseHabitEntryWrite(body: unknown): HabitEntryWrite | undefined {

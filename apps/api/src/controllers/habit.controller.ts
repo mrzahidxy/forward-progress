@@ -1,5 +1,5 @@
 import type { Request } from 'express'
-import { isHabitId, parseHabitEntryWrite, validateHabitWrite } from '../schemas/habit.schema.js'
+import { isHabitId, parseHabitEntryWrite, parseHabitStatus, validateHabitWrite } from '../schemas/habit.schema.js'
 import type { createHabitService } from '../services/habit.service.js'
 import type { AuthenticatedResponse } from '../types/http.js'
 import { accountLocalDate } from '../utils/timezone.js'
@@ -104,6 +104,21 @@ export function createHabitController(habits: ReturnType<typeof createHabitServi
       }
 
       res.status(200).json({ habit })
+    },
+    async setStatus(req: Request, res: AuthenticatedResponse): Promise<void> {
+      const { id } = req.params
+      const status = parseHabitStatus(req.body?.status)
+      if (!isHabitId(id) || !status) {
+        res.status(400).json({ error: 'Select a valid habit status.' })
+        return
+      }
+
+      const habit = await habits.setStatusForAccount(res.locals.account.id, id, status)
+      if (!habit) {
+        res.status(404).json({ error: 'Habit not found.' })
+        return
+      }
+      res.json({ habit })
     },
   }
 }
