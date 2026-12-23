@@ -56,9 +56,9 @@
     {#if error}<p role="alert">{error}</p>{/if}
     {#if pending}<p role="status">Saving…</p>{/if}
     <div class="actions">
-      <button type="button" class="secondary" disabled={pending} onclick={() => onClose()}>{unavailable ? 'Return to list' : 'Cancel'}</button>
-      {#if reviewRequired}<button type="button" class="secondary" disabled={pending || session.offline} onclick={onCheck}>Check Habits list</button>{/if}
-      {#if !unavailable}<button disabled={pending || session.offline || reviewRequired}>{session.habitCreateReview === 'complete' ? 'Retry create' : 'Save'}</button>{/if}
+      <button type="button" class="secondary" disabled={pending} onclick={() => onClose()}><span class={unavailable ? 'ui-icon icon-habits' : 'ui-icon icon-cancel'} aria-hidden="true"></span> {unavailable ? 'Return to list' : 'Cancel'}</button>
+      {#if reviewRequired}<button type="button" class="secondary" disabled={pending || session.offline} onclick={onCheck}><span class="ui-icon icon-refresh" aria-hidden="true"></span> Check Habits list</button>{/if}
+      {#if !unavailable}<button disabled={pending || session.offline || reviewRequired}><span class="ui-icon icon-check" aria-hidden="true"></span> {session.habitCreateReview === 'complete' ? 'Retry create' : 'Save'}</button>{/if}
     </div>
   </form>
 </dialog>

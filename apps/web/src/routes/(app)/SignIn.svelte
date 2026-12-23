@@ -37,7 +37,7 @@
     <label for="password">Password</label>
     <input id="password" name="password" type="password" required autocomplete="current-password" maxlength={128} bind:value={password} />
     {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
-    <button disabled={pending || offline} type="submit">{pending ? 'Signing in…' : 'Sign in'}</button>
+    <button disabled={pending || offline} type="submit"><span class="ui-icon icon-sign-in" aria-hidden="true"></span> {pending ? 'Signing in…' : 'Sign in'}</button>
   </form>
 </section>
-<p class="auth-switch">New to Forward? <a href="/register">Create an account</a></p>
+<p class="auth-switch">New to Forward? <a href="/register"><span class="ui-icon icon-add" aria-hidden="true"></span> Create an account</a></p>

@@ -62,7 +62,7 @@
     <p class="field-hint">Your local timezone keeps dates consistent across devices. You can change it here.</p>
 
     {#if failure}<p class="failure" role="alert">{failure}</p>{/if}
-    <button disabled={pending || offline} type="submit">{pending ? 'Creating your space…' : 'Create account'}</button>
+    <button disabled={pending || offline} type="submit"><span class="ui-icon icon-add" aria-hidden="true"></span> {pending ? 'Creating your space…' : 'Create account'}</button>
   </form>
-  <p class="auth-switch">Already have an account? <a href="/today">Sign in</a></p>
+  <p class="auth-switch">Already have an account? <a href="/today"><span class="ui-icon icon-sign-in" aria-hidden="true"></span> Sign in</a></p>
 </section>

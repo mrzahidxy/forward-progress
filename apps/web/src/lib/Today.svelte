@@ -68,8 +68,9 @@
 {/snippet}
 
 <header class="page-header">
-  <h1>Today</h1>
-  {#if !session.offline && !session.loading && !session.failure && date}<p>{date}</p>{/if}
+  {#if !session.offline && !session.loading && !session.failure && date}<p class="eyebrow">{date}</p>{/if}
+  <h1>A little progress, every day.</h1>
+  <p>Make space for what matters. One step at a time.</p>
 </header>
 
 {#if session.todayFeedback}
@@ -78,12 +79,12 @@
 {#if !session.offline && session.loading}
   <p role="status">Loading habits…</p>
 {:else if !session.offline && snapshot}
-  <section class="surface" aria-labelledby="today-progress">
-    <h2 id="today-progress">Your progress today</h2>
-    <p>{completed} of {snapshot.habits.length} habits completed</p>
+  <section class="surface progress" aria-labelledby="today-progress">
+    <div><p class="eyebrow">A little at a time</p><h2 id="today-progress">Your progress today</h2><p>Every small step counts.</p></div>
+    <p class="count">{completed} / {snapshot.habits.length}<span class="sr-only"> habits completed</span></p>
   </section>
-  <section class="surface" aria-labelledby="today-habits">
-    <h2 id="today-habits">Your daily habits</h2>
+  <section class="daily" aria-labelledby="today-habits">
+    <p class="eyebrow">Your daily practice</p><h2 id="today-habits">Your next small steps</h2>
     {#if snapshot.habits.length}
       <ul class="habit-list">
         {#each snapshot.habits as habit (habit.id)}
@@ -100,7 +101,7 @@
               {@render iconAction(`skip-${habit.id}`, 'Skip today', `Skip ${habit.title} today`, 'skip-forward',
                 saving || habit.entry?.status === 'skipped', () => session.logToday(habit.id, 'skipped'))}
               {#if retry?.habitId === habit.id}
-                <button class="secondary" disabled={saving} onclick={() => session.retryToday()}>
+                <button class="secondary" disabled={saving} onclick={() => session.retryToday()}><span class="ui-icon icon-refresh" aria-hidden="true"></span>
                   {retry.status === 'completed' ? 'Retry completion' : 'Retry skip'}
                 </button>
               {/if}
@@ -116,8 +117,16 @@
 
 <style>
   section + section { margin-top: 1rem; }
-  .today-habit { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; overflow-wrap: anywhere; }
-  .today-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .page-header h1 { margin-top: .75rem; font-size: clamp(2.2rem, 5vw, 3rem); }
+  .eyebrow { color: #627c69; font-size: .72rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+  .progress { display: flex; justify-content: space-between; align-items: center; gap: 1rem; background: #eef5ea; }
+  .count { display: grid; place-items: center; flex-shrink: 0; width: 3.8rem; height: 3.8rem; border: 4px solid #b8d0b7; border-radius: 50%; font-weight: 700; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+  .daily { margin-top: 1.5rem; }
+  .daily :global(.habit-list) { display: grid; gap: .75rem; }
+  .daily :global(.habit-list li) { border: 1px solid #e4ece2; background: white; border-radius: .85rem; padding: .8rem 1rem; }
+  .today-habit { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem .75rem; overflow-wrap: anywhere; }
+  .today-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
   .icon-action { position: relative; }
   .icon-button { display: grid; place-items: center; inline-size: 44px; block-size: 44px; padding: 0; }
   .action-icon {

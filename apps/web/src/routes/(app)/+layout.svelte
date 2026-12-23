@@ -10,9 +10,9 @@ import { failureMessage, request, RequestError, type Account, type Habit, type H
 
   let { children }: LayoutProps = $props()
   const navigation = [
-    { path: '/today', label: 'Today' },
-    { path: '/habits', label: 'Habits' },
-    { path: '/settings', label: 'Settings' },
+    { path: '/today', label: 'Today', icon: 'today' },
+    { path: '/habits', label: 'Habits', icon: 'habits' },
+    { path: '/settings', label: 'Settings', icon: 'settings' },
   ]
   let currentPath = $derived(page.url.pathname === '/' ? '/today' : page.url.pathname)
   let main: HTMLElement | undefined
@@ -379,7 +379,7 @@ import { failureMessage, request, RequestError, type Account, type Habit, type H
       <nav aria-label="Main navigation">
         {#each navigation as item (item.path)}
           <a href={item.path} aria-current={item.path === currentPath ? 'page' : undefined}
-            data-sveltekit-reload={offline ? '' : undefined}>{item.label}</a>
+            data-sveltekit-reload={offline ? '' : undefined}><span class={`ui-icon icon-${item.icon}`} aria-hidden="true"></span> {item.label}</a>
         {/each}
       </nav>
     {/if}
@@ -392,7 +392,7 @@ import { failureMessage, request, RequestError, type Account, type Habit, type H
     {#if failure}
       <div class="notice failure" role="alert">
         <span>{failure}</span>
-        <button class="secondary" onclick={refreshConnection} disabled={offline}>Try again</button>
+        <button class="secondary" onclick={refreshConnection} disabled={offline}><span class="ui-icon icon-refresh" aria-hidden="true"></span> Try again</button>
       </div>
     {/if}
     {#if page.error || account}

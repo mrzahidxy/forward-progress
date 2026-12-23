@@ -2,16 +2,12 @@
   import { failureMessage, request, RequestError, type Habit, type HabitStatus } from '#lib/api.ts'
   import { getSession } from '#lib/session.ts'
 
-  let { habit, onClose }: { habit: Habit; onClose: () => void } = $props()
+  let { habit }: { habit: Habit } = $props()
   const session = getSession()
   type DatedEntry = { date: string; status: HabitStatus }
-  type Correction = { date: string; status: HabitStatus }
   let entries = $state<DatedEntry[]>([])
   let loading = $state(true)
-  let saving = $state(false)
   let failure = $state('')
-  let notice = $state('')
-  let retry = $state<Correction | null>(null)
   const ownerId = session.account?.id
 
   function dateLabel(date: string) {
@@ -33,50 +29,13 @@
     }
   }
 
-  async function correct(date: string, status: HabitStatus) {
-    if (!ownerId || session.account?.id !== ownerId || saving) return
-    const selection = { date, status }
-    retry = selection
-    saving = true
-    failure = ''
-    notice = ''
-    try {
-      const { entry } = await request<{ entry: { status: HabitStatus } }>(`/habits/${habit.id}/entries/${date}`, {
-        method: 'PUT',
-        signal: AbortSignal.timeout(15_000),
-        headers: { 'Content-Type': 'application/json', 'X-Expected-Account-Id': ownerId },
-        body: JSON.stringify({ status }),
-      })
-      if (session.account?.id !== ownerId) return
-      entries = entries.map(row => row.date === date ? { ...row, status: entry.status } : row)
-      retry = null
-      notice = `Entry for ${dateLabel(date)} updated. Saved.`
-    } catch (error) {
-      if (session.account?.id !== ownerId) return
-      failure = failureMessage(error)
-      if (error instanceof RequestError && error.status === 401) void session.refreshHabits()
-    } finally {
-      saving = false
-    }
-  }
-
   void load()
 </script>
 
-<section class="surface history" aria-labelledby="history-title">
-  <header>
-    <div>
-      <h2 id="history-title">{habit.title} history</h2>
-      {#if habit.detail}<p>{habit.detail}</p>{/if}
-    </div>
-    <button class="secondary" onclick={onClose}>Close history</button>
-  </header>
-  {#if notice}<p class="notice" role="status">{notice}</p>{/if}
-  {#if saving}<p role="status">Saving…</p>{/if}
+<div class="surface history">
   {#if failure}
     <p class="notice failure" role="alert">{failure}</p>
-    {#if retry}<button class="secondary" disabled={saving} onclick={() => correct(retry!.date, retry!.status)}>Retry save</button>{/if}
-    <button class="secondary" disabled={loading || saving} onclick={load}>Refresh history</button>
+    <button class="secondary" disabled={loading} onclick={load}><span class="ui-icon icon-refresh" aria-hidden="true"></span> Refresh history</button>
   {/if}
   {#if loading}
     <p role="status">Loading history…</p>
@@ -86,23 +45,17 @@
     <ul class="habit-list">
       {#each entries as entry (entry.date)}
         <li class="history-row">
-          <div><strong>{dateLabel(entry.date)}</strong><p>{entry.status === 'completed' ? 'Completed' : 'Skipped'}</p></div>
-          <div class="actions" aria-label={`Correct entry for ${dateLabel(entry.date)}`}>
-            <button class="secondary" disabled={saving || entry.status === 'completed'}
-              onclick={() => correct(entry.date, 'completed')}>Complete</button>
-            <button class="secondary" disabled={saving || entry.status === 'skipped'}
-              onclick={() => correct(entry.date, 'skipped')}>Skip</button>
-          </div>
+          <strong>{dateLabel(entry.date)}</strong><span>{entry.status === 'completed' ? 'Completed' : 'Skipped'}</span>
         </li>
       {/each}
     </ul>
   {/if}
-</section>
+</div>
 
 <style>
-  .history { margin-top: 1rem; }
-  header, .history-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-  header { margin-bottom: .75rem; }
-  .history-row { flex-wrap: wrap; }
-  .actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .history { margin-top: 1rem; padding: .25rem 1rem; }
+  .history :global(.habit-list) { margin: 0; }
+  .history :global(.history-row) { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem 1rem; padding: .6rem 0; overflow-wrap: anywhere; }
+  .history :global(.history-row:first-child) { border-top: 0; }
+  .history-row span { color: var(--muted); }
 </style>
