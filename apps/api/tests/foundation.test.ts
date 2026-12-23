@@ -422,9 +422,11 @@ test('Foundation on PostgreSQL', async t => {
   const todayPath = `/habits/${ownerHabit.id}/today`
   const readToday = (cookie = ownerCookie) => send('/habits/today', { headers: { cookie } })
   const logToday = (body: unknown, path = todayPath, cookie = ownerCookie) => writeHabit('PUT', path, body, cookie)
-  const entries = () => db.$queryRaw<Array<{ date: string; status: string }>>`
-    SELECT date::text, status::text FROM habit_entries WHERE habit_id = ${ownerHabit.id}::uuid ORDER BY date
-  `
+  const entries = async () => (await db.habitEntry.findMany({
+    where: { habitId: ownerHabit.id },
+    orderBy: { date: 'asc' },
+    select: { date: true, status: true },
+  })).map(({ date, status }) => ({ date: date.toISOString().slice(0, 10), status }))
 
   await t.test('Today uses the account date and rejects yesterday after local midnight', async () => {
     const before = await readToday()
@@ -483,10 +485,7 @@ test('Foundation on PostgreSQL', async t => {
       assert.equal((await logToday(logging, `/habits/${id}/today`)).status, 400)
     }
     assert.deepEqual(await entries(), [])
-    const foreignEntries = await db.$queryRaw<Array<{ count: number }>>`
-      SELECT count(*)::int FROM habit_entries WHERE habit_id = ${otherHabit.id}::uuid
-    `
-    assert.equal(foreignEntries[0]?.count, 0)
+    assert.equal(await db.habitEntry.count({ where: { habitId: otherHabit.id } }), 0)
   })
 
   await t.test('Today creates, repeats, and replaces an entry', async () => {
