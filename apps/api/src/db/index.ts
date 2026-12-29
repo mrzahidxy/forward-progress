@@ -8,7 +8,7 @@ export function connectDatabase(
 ) {
   const schema = new URL(connectionString).searchParams.get('schema') ?? 'public'
   const adapter = new PrismaPg(
-    { connectionString, connectionTimeoutMillis: 3_000, ...queryLimits },
+    { connectionString, connectionTimeoutMillis: 10_000, ...queryLimits },
     { schema, onPoolError: () => console.error('A background database connection failed.') },
   )
   const db = new PrismaClient({ adapter })

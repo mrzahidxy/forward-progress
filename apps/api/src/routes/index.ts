@@ -25,7 +25,11 @@ export function createApiRouter(db: Database, { origin, secure, now }: { origin:
   router.use(createApiRequestMiddleware(origin))
   router.use(express.json({ limit: '4kb' }))
 
-  router.get('/health', async (_req, res) => {
+  router.get('/health', (_req, res) => {
+    res.json({ status: 'ok' })
+  })
+
+  router.get('/ready', async (_req, res) => {
     try {
       await db.checkReadiness()
       res.json({ status: 'ok' })

@@ -74,6 +74,9 @@ test('Foundation on PostgreSQL', async t => {
     const health = await send('/health')
     assert.equal(health.status, 200)
     assert.deepEqual(await health.json(), { status: 'ok' })
+    const readiness = await send('/ready')
+    assert.equal(readiness.status, 200)
+    assert.deepEqual(await readiness.json(), { status: 'ok' })
     assert.equal((await send('/session')).status, 401)
     assert.equal((await send('/habits')).status, 401)
     assert.equal((await send('/habits?include=account')).status, 401)
@@ -200,11 +203,13 @@ test('Foundation on PostgreSQL', async t => {
     assert.deepEqual((await db.habit.findMany({ where: { accountId: account.id }, orderBy: { title: 'asc' }, select: { title: true } })).map(habit => habit.title), [
       'Make room for reading',
       'Move my body',
+      'Plan a new recipe',
+      'Practice guitar',
       'Take a quiet moment',
     ])
 
     execFileSync(process.execPath, ['--import', 'tsx', seedCommand], { env: seedEnvironment, stdio: 'pipe' })
-    assert.equal(await db.habit.count({ where: { accountId: account.id } }), 3)
+    assert.equal(await db.habit.count({ where: { accountId: account.id } }), 5)
     assert.equal(await db.session.count({ where: { accountId: account.id } }), 0)
   })
 
@@ -264,7 +269,7 @@ test('Foundation on PostgreSQL', async t => {
   const storedHabits = () => db.habit.findMany({
     where: { accountId: { in: [owner.id, other.id] } },
     orderBy: { id: 'asc' },
-    select: { id: true, accountId: true, title: true, detail: true },
+    select: { id: true, accountId: true, title: true, detail: true, status: true },
   })
   const ownerCookie = await freshCookie(owner.email)
   const otherCookie = await freshCookie(other.email)
@@ -321,7 +326,7 @@ test('Foundation on PostgreSQL', async t => {
     const editPath = `/habits/${id}`
     const edited = await writeHabit('PUT', editPath, boundary, cookie)
     assert.equal(edited.status, 200)
-    assert.deepEqual(await edited.json(), { habit: { id, title, detail } })
+    assert.deepEqual(await edited.json(), { habit: { id, title, detail, status: 'active' } })
     const before = await storedHabits()
     const invalidBodies = [
       { title: title + 'a' },
@@ -391,13 +396,13 @@ test('Foundation on PostgreSQL', async t => {
     assert.equal(created.status, 201)
     const { habit } = await created.json()
     assert.deepEqual((await storedHabits()).find(row => row.id === habit.id), {
-      id: habit.id, accountId: other.id, title: body.title, detail: null,
+      id: habit.id, accountId: other.id, title: body.title, detail: null, status: 'active',
     })
     const edited = await writeWithExpectation('PUT', editPath, other.id)
     assert.equal(edited.status, 200)
     assert.deepEqual(await edited.json(), { habit: { id: otherHabit.id, title: body.title, detail: null, status: 'active' } })
     assert.deepEqual((await storedHabits()).find(row => row.id === otherHabit.id), {
-      id: otherHabit.id, accountId: other.id, title: body.title, detail: null,
+      id: otherHabit.id, accountId: other.id, title: body.title, detail: null, status: 'active',
     })
   })
 

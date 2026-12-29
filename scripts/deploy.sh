@@ -20,7 +20,7 @@ candidate=(env "FORWARD_IMAGE=$image" docker compose --env-file .env -f .compose
 if ! "${candidate[@]}" up -d --wait --wait-timeout 60 app; then
   echo 'The new release did not pass its local health check.' >&2
 elif ! "${candidate[@]}" exec -T app node scripts/check-public-health.ts; then
-  echo 'The new release did not pass its public HTTPS health check.' >&2
+  echo 'The new release did not pass its public HTTPS readiness check.' >&2
 else
   mv .compose.prod.yaml.next compose.prod.yaml
   mv .release.env.next .release.env
